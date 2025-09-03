@@ -13,7 +13,19 @@ that they can block the process if they are still using it by then.
 
 import argparse
 import textwrap
-from datetime import datetime, time, timezone
+from datetime import datetime, time, timedelta, timezone
+
+TIME_UNIT_MAPPER = {
+    "seconds": "seconds",
+    "sec": "seconds",
+    "s": "seconds",
+    "minutes": "minutes",
+    "min": "minutes",
+    "m": "minutes",
+    "hours": "hours",
+    "hrs": "hours",
+    "h": "hours",
+}
 
 
 def get_system_local_timezone():
@@ -22,7 +34,23 @@ def get_system_local_timezone():
 
 class GetTimeObjectOnlyAction(argparse.Action):
     def __call__(self, parser, namespace, values, option_string=None):
-        setattr(namespace, self.dest, values.time())
+        setattr(namespace, self.dest, getattr(values, "time", values))
+
+
+class GetTimeUnitAction(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        setattr(namespace, self.dest, TIME_UNIT_MAPPER.get(values))
+
+
+class GetDurationTimeDeltaAction(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        try:
+            unit = namespace.time_unit
+        except AttributeError:
+            unit = "seconds"
+        timedelta_data = {TIME_UNIT_MAPPER[unit]: values}
+        timedelta_obj = timedelta(**timedelta_data)
+        setattr(namespace, self.dest, timedelta_obj)
 
 
 def get_arguments():
@@ -63,6 +91,7 @@ def get_arguments():
     parser.add_argument(
         "-tt",
         "--trigger-time",
+        # nargs="?",
         type=time.fromisoformat,
         default=time(
             hour=0,
@@ -70,9 +99,34 @@ def get_arguments():
             second=0,
             tzinfo=system_local_now.tzinfo,
         ),
+        action=GetTimeObjectOnlyAction,
         help=textwrap.dedent(trigger_time_help),
     )
+    parser.add_argument(
+        "-tu",
+        "--time-unit",
+        type=str,
+        choices=TIME_UNIT_MAPPER,
+        default="seconds",
+        action=GetTimeUnitAction,
+        help="Specify the unit of the time duration.",
+    )
+    parser.add_argument(
+        "-td",
+        "--time-delta",
+        type=int,
+        default=1,
+        action=GetDurationTimeDeltaAction,
+        help="Specify the time limit duration. After the specified duration time units have passed "
+        + "and the user has not blocked this program, then the system will be forced to shutdown.",
+    )
     args = parser.parse_args()
+
+    # Could not figure out how to do this using actions
+    if isinstance(args.time_delta, int):
+        timedelta_obj = timedelta(**{args.time_unit: args.time_delta})
+        args.time_delta = timedelta_obj
+
     return args
 
 
